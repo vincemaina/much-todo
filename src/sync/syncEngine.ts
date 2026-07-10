@@ -25,18 +25,26 @@ export interface SyncState {
 
 type Listener = (state: SyncState) => void;
 
-const POLL_MS = 20_000;
-const DEBOUNCE_MS = 2_000;
+const PUSH_DEBOUNCE_MS = 2_500;
 const BACKEND_KEY = "nest.sync.backend";
 
 /**
- * Drives the sync loop for the one root document against a pluggable
+ * Drives sync for the one root document against a pluggable
  * {@link SyncBackend} (Google Drive or a local/synced file).
  *
- * Each cycle is pull → merge-into-local → push. Because every replica shares
- * the genesis document, the merge is lossless; and because devices poll and
- * re-push, a momentary overwrite self-heals on the next cycle.
+ * Two operations, deliberately separate:
+ *  - **Full sync** (pull → merge → push) reads the remote. It runs only when
+ *    coordination is worth the read: on page load, on connect, and on an
+ *    explicit "Sync now". No background polling.
+ *  - **Push** (upload only, no read) runs a couple of seconds after a local
+ *    edit, so your changes reach the remote quickly and cheaply.
+ *
+ * Because every replica shares the genesis document the merge is lossless.
+ * Cross-device convergence happens whenever either side does a full sync (load
+ * or manual) — the tradeoff of not polling is that two devices left open at the
+ * same time won't see each other's edits until one reloads or hits Sync now.
  */
+type SyncMode = "full" | "push";
 class SyncEngine {
   private state: SyncState = {
     status: "disconnected",
@@ -50,10 +58,10 @@ class SyncEngine {
   private handlePromise: Promise<DocHandle<TodoDoc>> | null = null;
   private lastPushedHeads: A.Heads = [];
   private running = false;
-  private queued = false;
+  /** A run requested while one was in flight; "full" wins over "push". */
+  private queued: SyncMode | null = null;
   private applyingRemote = false;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private pollTimer: ReturnType<typeof setInterval> | null = null;
   private started = false;
   private initialized = false;
 
@@ -146,44 +154,45 @@ class SyncEngine {
     this.started = true;
     void this.getHandle().then((handle) => {
       handle.on("change", () => {
-        if (!this.applyingRemote) this.schedule();
+        if (!this.applyingRemote) this.schedulePush();
       });
     });
-    this.pollTimer = setInterval(() => this.schedule(), POLL_MS);
+    // Flush pending writes when connectivity returns. Still no remote reads.
     window.addEventListener("online", this.onOnline);
-    window.addEventListener("focus", this.onFocus);
   }
 
   private stop(): void {
     this.started = false;
-    if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.pollTimer = null;
     this.debounceTimer = null;
     window.removeEventListener("online", this.onOnline);
-    window.removeEventListener("focus", this.onFocus);
   }
 
-  private onOnline = () => this.schedule(0);
-  private onFocus = () => this.schedule();
+  private onOnline = () => this.schedulePush(0);
 
-  private schedule(delay = DEBOUNCE_MS): void {
+  /** Debounced push-only, a couple of seconds after a local edit. */
+  private schedulePush(delay = PUSH_DEBOUNCE_MS): void {
     if (!this.started) return;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
-    this.debounceTimer = setTimeout(() => void this.syncNow(), delay);
+    this.debounceTimer = setTimeout(() => void this.run("push"), delay);
   }
 
-  /** Run one sync cycle now (coalescing concurrent requests). */
-  async syncNow(): Promise<void> {
+  /** Full sync (pull + push) — page load, connect, or explicit "Sync now". */
+  syncNow(): Promise<void> {
+    return this.run("full");
+  }
+
+  /** Run a sync cycle, coalescing concurrent requests (full supersedes push). */
+  private async run(mode: SyncMode): Promise<void> {
     if (!this.backend) return;
     if (this.running) {
-      this.queued = true;
+      this.queued = mode === "full" || this.queued === "full" ? "full" : "push";
       return;
     }
     this.running = true;
     this.setState({ status: "syncing", error: null });
     try {
-      await this.cycle(this.backend);
+      await this.cycle(this.backend, mode);
       this.setState({ status: "synced", lastSyncedAt: Date.now(), error: null });
     } catch (e) {
       const offline = !navigator.onLine || isNetworkError(e);
@@ -194,32 +203,40 @@ class SyncEngine {
     } finally {
       this.running = false;
       if (this.queued) {
-        this.queued = false;
-        this.schedule(0);
+        const next = this.queued;
+        this.queued = null;
+        if (next === "full") void this.run("full");
+        else this.schedulePush(0);
       }
     }
   }
 
-  private async cycle(backend: SyncBackend): Promise<void> {
+  private async cycle(backend: SyncBackend, mode: SyncMode): Promise<void> {
     const handle = await this.getHandle();
 
-    const remote = await backend.pull();
-    if (remote) {
-      this.applyingRemote = true;
-      try {
-        handle.update((doc) => mergeRemoteIntoDoc(doc, remote));
-      } finally {
-        this.applyingRemote = false;
+    // Only a full sync reads the remote; a push never does.
+    let remoteMissing = false;
+    if (mode === "full") {
+      const remote = await backend.pull();
+      remoteMissing = remote === null;
+      if (remote) {
+        this.applyingRemote = true;
+        try {
+          handle.update((doc) => mergeRemoteIntoDoc(doc, remote));
+        } finally {
+          this.applyingRemote = false;
+        }
       }
     }
 
     const doc = handle.doc();
     const heads = A.getHeads(doc);
-    // Push on first sync (nothing remote yet) or whenever our state advanced.
-    if (!remote || !headsEqual(heads, this.lastPushedHeads)) {
+    // Push if nothing is stored remotely yet, or our state advanced since we
+    // last pushed. Push mode relies purely on the heads check (no read).
+    if (remoteMissing || !headsEqual(heads, this.lastPushedHeads)) {
       await backend.push(docToBinary(doc));
+      this.lastPushedHeads = heads;
     }
-    this.lastPushedHeads = heads;
   }
 }
 

@@ -60,9 +60,14 @@ always share history. Connecting a device that already has local tasks to a
 remote that already has tasks is therefore a clean 3-way **merge** — the union
 of both, no data lost, no duplicates (task IDs are UUIDs). Covered by
 `src/sync/merge.test.ts` and `src/sync/protocol.test.ts` (two-device
-convergence, fixed point, and clobber self-healing). Each device polls, merges,
-and re-pushes, so a momentary overwrite between two devices self-heals next
-cycle.
+convergence, fixed point, and clobber self-healing).
+
+**When it syncs.** There is no background polling. It *reads* the remote only on
+page load, on connect, and when you click **Sync now** (a full pull → merge →
+push). Local edits *write* automatically — a push-only upload a couple of
+seconds after you change a task. The tradeoff of not polling: two devices left
+open simultaneously won't see each other's edits until one reloads or hits Sync
+now. Convergence is still lossless whenever a full sync runs.
 
 **Drive auth.** Google Identity Services token flow — click *Connect*, approve a
 consent popup. No API keys, no passwords, no backend. Tokens are short-lived and
