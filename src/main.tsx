@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RepoContext } from "@automerge/automerge-repo-react-hooks";
+import "@fontsource-variable/inter";
 import "./index.css";
 import App from "./App.tsx";
 import { repo } from "./repo.ts";

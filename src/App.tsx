@@ -6,6 +6,7 @@ import { childrenOf } from "./lib/ordering";
 import * as ops from "./lib/tasks";
 import { Outliner } from "./components/Outliner";
 import { Breadcrumbs } from "./components/Breadcrumbs";
+import { SyncStatus } from "./components/SyncStatus";
 import "./App.css";
 
 /** Actions handed down to every row. They wrap Automerge mutations and manage
@@ -96,7 +97,11 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1 className="app-title">Nest</h1>
+        <div className="app-brand">
+          <span className="app-mark" aria-hidden="true" />
+          <h1 className="app-title">Nest</h1>
+        </div>
+        <SyncStatus />
       </header>
 
       <Breadcrumbs trail={trail} onNavigate={actions.zoomInto} />

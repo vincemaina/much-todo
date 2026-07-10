@@ -2,8 +2,32 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { Actions } from "../App";
 import type { Task, TodoDoc } from "../types";
 import { childrenOf } from "../lib/ordering";
-import { formatDueDate, parseDueDate } from "../lib/parseDate";
+import { dueStatus, formatDueDate, parseDueDate } from "../lib/parseDate";
 import { Outliner } from "./Outliner";
+
+const CHEVRON = (
+  <svg viewBox="0 0 12 12" width="9" height="9" fill="none" aria-hidden="true">
+    <path
+      d="M4.5 2.5 8 6l-3.5 3.5"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const CHECKMARK = (
+  <svg viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <path
+      d="M3 7.5 6 10.5 11 4"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 interface Props {
   doc: TodoDoc;
@@ -108,31 +132,33 @@ export function TaskRow({ doc, task, actions, focusRequest, onFocused }: Props) 
     <li className="task-row">
       <div className="task-line" data-completed={task.completed || undefined}>
         <button
-          className="collapse"
+          className="disclosure"
+          data-collapsed={task.collapsed || undefined}
           aria-label={task.collapsed ? "Expand" : "Collapse"}
           onClick={() => actions.toggleCollapsed(task.id)}
           style={{ visibility: hasChildren ? "visible" : "hidden" }}
         >
-          {task.collapsed ? "▸" : "▾"}
+          {CHEVRON}
         </button>
 
         <button
-          className={
-            hasChildren && task.collapsed ? "bullet bullet-ringed" : "bullet"
-          }
+          className={hasChildren && task.collapsed ? "zoom ringed" : "zoom"}
           aria-label="Zoom in"
           onClick={() => actions.zoomInto(task.id)}
         >
-          •
+          <span className="dot" />
         </button>
 
-        <input
-          type="checkbox"
+        <button
           className="check"
-          checked={task.completed}
-          onChange={() => actions.toggleCompleted(task.id)}
+          data-checked={task.completed || undefined}
+          role="checkbox"
+          aria-checked={task.completed}
           aria-label="Complete task"
-        />
+          onClick={() => actions.toggleCompleted(task.id)}
+        >
+          {CHECKMARK}
+        </button>
 
         <input
           ref={inputRef}
@@ -147,7 +173,7 @@ export function TaskRow({ doc, task, actions, focusRequest, onFocused }: Props) 
 
         {task.dueDate && (
           <button
-            className="due-chip"
+            className={`due-chip due-${dueStatus(task.dueDate)}`}
             title="Clear due date"
             onClick={() => actions.setText(task.id, task.text, "")}
           >

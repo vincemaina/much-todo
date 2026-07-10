@@ -15,7 +15,7 @@ export default defineConfig({
       // Precache the app shell + the Automerge wasm so the app is fully
       // functional offline on second load.
       workbox: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,wasm}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,wasm,woff2}"],
         // The wasm chunk can exceed the default 2 MiB precache limit.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },

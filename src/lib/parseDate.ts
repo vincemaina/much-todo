@@ -100,6 +100,18 @@ function resolveWeekday(name: string): number | null {
   return null;
 }
 
+/** Urgency bucket for styling the due chip. */
+export function dueStatus(iso: string, now: Date = new Date()): "over" | "soon" | "later" {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((date.getTime() - today.getTime()) / 86_400_000);
+  if (diffDays < 0) return "over";
+  if (diffDays <= 1) return "soon";
+  return "later";
+}
+
 /** Human-friendly label for a due date chip, relative to today. */
 export function formatDueDate(iso: string, now: Date = new Date()): string {
   const [y, m, d] = iso.split("-").map(Number);
